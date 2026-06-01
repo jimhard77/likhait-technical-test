@@ -16,7 +16,7 @@ RSpec.describe "Api::Expenses", type: :request do
       expect(json.length).to eq(2)
     end
 
-    it "returns expenses in descending order by created_at" do
+    it "returns expenses in descending order by date" do
       get "/api/expenses"
 
       json = JSON.parse(response.body)
@@ -48,6 +48,25 @@ RSpec.describe "Api::Expenses", type: :request do
         expect(json["description"]).to eq("Team Lunch")
         expect(json["amount"]).to eq("150.5")
       end
+
+      it "creates an expense with a past date" do
+        past_params = {
+          expense: {
+            description: "Old expense",
+            amount: 50.00,
+            category_id: food_category.id,
+            date: Date.today - 5
+          }
+        }
+
+        expect {
+          post "/api/expenses", params: past_params, as: :json
+        }.to change(Expense, :count).by(1)
+
+        expect(response).to have_http_status(:created)
+        json = JSON.parse(response.body)
+        expect(json["date"]).to eq((Date.today - 5).to_s)
+      end
     end
 
     context "with invalid parameters" do
@@ -63,9 +82,11 @@ RSpec.describe "Api::Expenses", type: :request do
 
         expect {
           post "/api/expenses", params: invalid_params, as: :json
-        }.to change(Expense, :count).by(1)
+        }.not_to change(Expense, :count)
 
-        expect(response).to have_http_status(:created)
+        expect(response).to have_http_status(:unprocessable_entity)
+        json = JSON.parse(response.body)
+        expect(json["errors"]).to be_present
       end
 
       it "with empty descriptions" do
@@ -80,10 +101,30 @@ RSpec.describe "Api::Expenses", type: :request do
 
         expect {
           post "/api/expenses", params: invalid_params, as: :json
-        }.to change(Expense, :count).by(1)
+        }.not_to change(Expense, :count)
 
-        expect(response).to have_http_status(:created)
+        expect(response).to have_http_status(:unprocessable_entity)
+        json = JSON.parse(response.body)
+        expect(json["errors"]).to be_present
       end
-    end
+
+      it "with future dates" do
+        future_params = {
+          expense: {
+            description: "Future expense",
+            amount: 100.00,
+            category_id: food_category.id,
+            date: Date.today + 1
+          }
+        }
+
+        expect {
+          post "/api/expenses", params: future_params, as: :json
+        }.not_to change(Expense, :count)
+
+        expect(response).to have_http_status(:unprocessable_entity)
+        json = JSON.parse(response.body)
+        expect(json["errors"]).to include(match(/cannot be in the future/))
+      end
   end
 end
